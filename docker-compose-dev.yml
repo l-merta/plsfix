@@ -1,10 +1,11 @@
+# Local development: database + email catcher in Docker, Next.js on your machine.
+#   make up-dev     → starts MySQL, phpMyAdmin and Mailpit
+#   npm run dev     → starts the site on http://localhost:3000
 services:
   mysql:
     image: mysql:8.0
     container_name: plsfix-mysql
     restart: unless-stopped
-    env_file:
-      - ./server/.env
     environment:
       MYSQL_DATABASE: ${DB_NAME}
       MYSQL_USER: ${DB_USER}
@@ -14,8 +15,6 @@ services:
     command: --default-time-zone=Europe/Prague
     ports:
       - "6200:3306"
-    networks:
-      - plsfix-network
     volumes:
       - mysql_data:/var/lib/mysql
 
@@ -23,22 +22,23 @@ services:
     image: phpmyadmin/phpmyadmin
     container_name: plsfix-phpmyadmin
     restart: unless-stopped
-    env_file:
-      - ./server/.env
     environment:
-      PMA_HOST: ${DB_HOST}
-      PMA_PORT: ${DB_PORT_INT}
+      PMA_HOST: mysql
+      PMA_PORT: 3306
       PMA_USER: root
       PMA_PASSWORD: ${DB_ROOT_PASSWORD}
     ports:
       - "6100:80"
-    networks:
-      - plsfix-network
     depends_on:
       - mysql
 
-networks:
-  plsfix-network:
-    driver: bridge
+  mailpit:
+    image: axllent/mailpit
+    container_name: plsfix-mailpit
+    restart: unless-stopped
+    ports:
+      - "6210:1025" # SMTP
+      - "6220:8025" # Web UI → http://localhost:6220
+
 volumes:
   mysql_data:

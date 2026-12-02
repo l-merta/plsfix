@@ -1,0 +1,138 @@
+name: Deploy Pls Fix - prod
+
+# Runs on every push to the `main` branch (and can be started by hand
+# from the Actions tab). Steps: test → build Docker image → push to Docker Hub
+# → copy compose files + .env to the server → pull & restart the container.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  build-and-deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    # Secrets come from Settings → Environments → "production" in GitHub.
+    environment: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/plsfix:latest
+            ${{ secrets.DOCKER_USERNAME }}/plsfix:${{ github.sha }}
+          cache-from: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/plsfix:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/plsfix:buildcache,mode=max
+
+      - name: Setup SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$DEPLOY_SSH_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+
+      - name: Write .env for the server
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          DEV_MODE: ${{ vars.DEV_MODE || 'false' }}
+          MAINTENANCE_MODE: ${{ vars.MAINTENANCE_MODE || 'false' }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          STRIPE_PRICE_GREEN: ${{ secrets.STRIPE_PRICE_GREEN }}
+          STRIPE_PRICE_NAVY: ${{ secrets.STRIPE_PRICE_NAVY }}
+          STRIPE_PRICE_BLACK: ${{ secrets.STRIPE_PRICE_BLACK }}
+          STRIPE_SHIPPING_RATE: ${{ secrets.STRIPE_SHIPPING_RATE }}
+          ORDER_NOTIFY_EMAIL: ${{ vars.ORDER_NOTIFY_EMAIL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ vars.SMTP_FROM }}
+        run: |
+          mkdir -p deploy
+          cp docker-compose-prod.yml Makefile deploy/
+          # The password is URL-encoded so special characters don't break the URL.
+          DB_PASSWORD_URL=$(node -e 'process.stdout.write(encodeURIComponent(process.env.DB_PASSWORD||""))')
+          cat > deploy/.env <<EENV
+          SITE_URL=$SITE_URL
+          DEV_MODE=$DEV_MODE
+          MAINTENANCE_MODE=$MAINTENANCE_MODE
+          DATABASE_URL=mysql://$DB_USER:$DB_PASSWORD_URL@$DB_HOST:$DB_PORT/$DB_NAME
+          STRIPE_SECRET_KEY=$STRIPE_SECRET_KEY
+          STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET
+          STRIPE_PRICE_GREEN=$STRIPE_PRICE_GREEN
+          STRIPE_PRICE_NAVY=$STRIPE_PRICE_NAVY
+          STRIPE_PRICE_BLACK=$STRIPE_PRICE_BLACK
+          STRIPE_SHIPPING_RATE=$STRIPE_SHIPPING_RATE
+          ORDER_NOTIFY_EMAIL=$ORDER_NOTIFY_EMAIL
+          SMTP_HOST=$SMTP_HOST
+          SMTP_PORT=$SMTP_PORT
+          SMTP_SECURE=$SMTP_SECURE
+          SMTP_USER=$SMTP_USER
+          SMTP_PASSWORD=$SMTP_PASSWORD
+          SMTP_FROM=$SMTP_FROM
+          EENV
+          sed -i 's/^ *//' deploy/.env
+          chmod 600 deploy/.env
+
+      - name: Copy files to server
+        run: |
+          rsync -az -e "ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no" \
+            deploy/ deploy@smartshark.tech:/www/deploy/plsfix-app/
+
+      - name: Deploy container on server
+        run: |
+          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no deploy@smartshark.tech << EOF
+            set -e
+            cd /www/deploy/plsfix-app
+            echo "Pulling image and restarting..."
+            sudo make up-prod
+            echo "Waiting for the health check..."
+            for i in \$(seq 1 30); do
+              if curl -fsS http://127.0.0.1:6040/api/status > /dev/null; then echo "✅ up"; exit 0; fi
+              sleep 2
+            done
+            echo "❌ container did not become healthy"; sudo docker logs --tail 50 plsfix; exit 1
+          EOF

@@ -1,0 +1,40 @@
+# STAGING on the SmartShark server. Started by CI with `make up-stage`.
+# Uses Stripe TEST keys; emails go to Mailpit instead of real inboxes.
+services:
+  app-stage:
+    container_name: plsfix-stage
+    image: lmerta/plsfix-stage:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6050:3000" # nginx → http://127.0.0.1:6050
+    env_file:
+      - ./.env
+    environment:
+      - NODE_ENV=production
+      - TZ=Europe/Prague
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - SMTP_SECURE=false
+    extra_hosts:
+      # lets DB_HOST=host.docker.internal reach the shared MySQL on the server
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 512m
+    networks:
+      - plsfix-net-stage
+    depends_on:
+      - mailpit
+
+  mailpit:
+    image: axllent/mailpit
+    container_name: plsfix-mailpit-stage
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6051:8025" # Web UI (open via SSH tunnel or nginx basic-auth)
+    cpus: 0.5
+    mem_limit: 256m
+    networks:
+      - plsfix-net-stage
+
+networks:
+  plsfix-net-stage:

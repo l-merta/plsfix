@@ -47,8 +47,5 @@ CREATE DATABASE plsfix-stage
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
-CREATE USER 'daniel_lane'@'%' IDENTIFIED BY 'ULKm_4B_';
-GRANT ALL PRIVILEGES ON plsfix.* TO 'daniel_lane'@'%';
-GRANT ALL PRIVILEGES ON plsfix_stage.* TO 'daniel_lane'@'%';
-FLUSH PRIVILEGES;
+-- (DB user + password removed: credentials never belong in the repo)
 */

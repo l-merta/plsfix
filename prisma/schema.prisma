@@ -1,0 +1,87 @@
+// Database schema. After changing it, run `npm run db:migrate -- --name what_changed`
+// to create a migration; the container applies migrations on start-up.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+/// One row per PAID Stripe Checkout Session. Written only by the webhook.
+model Order {
+  id               Int         @id @default(autoincrement())
+  uuid             String      @unique @default(uuid()) @db.Char(36)
+  stripeSessionId  String      @unique @map("stripe_session_id") @db.VarChar(255)
+  stripePaymentIntent String?  @map("stripe_payment_intent") @db.VarChar(255)
+  email            String      @db.VarChar(255)
+  name             String?     @db.VarChar(255)
+  phone            String?     @db.VarChar(64)
+  shippingAddress  Json?       @map("shipping_address")
+  amountSubtotal   Int         @map("amount_subtotal") /// cents
+  amountShipping   Int         @map("amount_shipping") /// cents
+  amountTotal      Int         @map("amount_total") /// cents
+  currency         String      @db.VarChar(3)
+  newsletter       Boolean     @default(false)
+  termsConsentAt   DateTime?   @map("terms_consent_at")
+  status           String      @default("paid") @db.VarChar(32)
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+  items            OrderItem[]
+
+  @@index([email])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             Int    @id @default(autoincrement())
+  orderId        Int    @map("order_id")
+  slug           String @db.VarChar(32)
+  name           String @db.VarChar(255)
+  qty            Int
+  unitAmount     Int    @map("unit_amount") /// cents, as charged by Stripe
+  order          Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([slug])
+  @@map("order_items")
+}
+
+model Newsletter {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  uuid      String   @unique(map: "uq_newsletters_uuid") @default(dbgenerated("(uuid())")) @db.Char(36)
+  email     String   @unique(map: "uq_newsletters_email") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("newsletters")
+}
+
+/// Kept from the old site. Nothing writes to it yet (the guestbook is still hardcoded).
+model Guestbook {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  uuid      String   @unique(map: "uq_guestbook_uuid") @default(dbgenerated("(uuid())")) @db.Char(36)
+  name      String   @db.VarChar(255)
+  text      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("guestbook")
+}
+
+/// Orders from the old PHP site (one row per click, written by the browser — not reliable).
+/// Kept read-only for reference. New orders live in `orders`.
+model OrderLegacy {
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  uuid      String   @unique(map: "uq_orders_uuid") @default(dbgenerated("(uuid())")) @db.Char(36)
+  email     String   @db.VarChar(255)
+  product   String   @db.VarChar(255)
+  price     Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@index([email], map: "idx_orders_email")
+  @@map("orders_legacy")
+}

@@ -1,0 +1,23 @@
+# PRODUCTION on the SmartShark server. Started by CI with `make up-prod`.
+services:
+  app:
+    container_name: plsfix
+    image: lmerta/plsfix:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6040:3000" # nginx → http://127.0.0.1:6040
+    env_file:
+      - ./.env
+    environment:
+      - NODE_ENV=production
+      - TZ=Europe/Prague
+    extra_hosts:
+      # lets DB_HOST=host.docker.internal reach the shared MySQL on the server
+      - "host.docker.internal:host-gateway"
+    cpus: 1.0
+    mem_limit: 512m
+    networks:
+      - plsfix-net
+
+networks:
+  plsfix-net:

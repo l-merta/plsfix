@@ -1,0 +1,41 @@
+name: CI
+
+# Lint, type-check, test and build on every push / pull request
+# (deploys only happen from `staging` and `main`, see deploy-*.yml).
+on:
+  push:
+    branches-ignore:
+      - main
+      - staging
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: plsfix_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Tests (incl. webhook → real MySQL)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/plsfix_test
+      - run: npm run build
+      - name: Docker image builds
+        run: docker build -t plsfix:ci .

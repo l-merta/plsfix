@@ -1,0 +1,28 @@
+/*
+ * Tailwind is loaded WITHOUT its "preflight" reset on purpose: the old site's
+ * CSS (ported into app/styles/*) has its own reset, and preflight would change
+ * how lists, headings and images look. Tailwind utility classes still work
+ * everywhere and win over the ported styles (utilities layer > components layer).
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@import "./styles/home.css";
+@import "./styles/hat.css";
+@import "./styles/doc.css";
+
+@theme {
+  --font-vt: var(--font-vt323);
+  --color-win-gray: #d4d0c8;
+  --color-win-navy: #000080;
+  --color-win-blue: #1084d0;
+  --color-win-yellow: #ffd700;
+  --color-win-red: #cc0000;
+}
+
+@layer base {
+  html, body { margin: 0; padding: 0; }
+  /* Each page family's wrapper behaves like the old <body>. */
+  .skin-home, .skin-hat, .skin-doc { min-height: 100vh; }
+}
