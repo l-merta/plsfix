@@ -5,7 +5,7 @@ No more `git pull` on the server.
 
 ```
 push to staging ──► test ──► build lmerta/plsfix-stage ──► server: /www/deploy/plsfix-app-stage ──► 127.0.0.1:6050
-push to main    ──► test ──► build lmerta/plsfix       ──► server: /www/deploy/plsfix-app       ──► 127.0.0.1:6040
+push to main    ──► test ──► build lmerta/plsfix       ──► server: /www/deploy/plsfix-app       ──► 127.0.0.1:6060
                                                                        nginx (https) ──► those ports
 ```
 
@@ -27,14 +27,14 @@ In each one add these **secrets** (test-mode Stripe values in `staging`, live on
 | `DB_PORT` | `3306` |
 | `DB_NAME` | `plsfix` (prod) / `plsfix_stage` (stage) |
 | `DB_USER`, `DB_PASSWORD` | the (rotated) plsfix DB user |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_GREEN`, `STRIPE_PRICE_NAVY`, `STRIPE_PRICE_BLACK`, `STRIPE_SHIPPING_RATE` | see [STRIPE.md](STRIPE.md) |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_GREEN`, `STRIPE_PRICE_NAVY`, `STRIPE_PRICE_BLACK`, `STRIPE_PRICE_OUT_OF_SCOPE`, `STRIPE_SHIPPING_CZECHIA`, `STRIPE_SHIPPING_SLOVAKIA`, `STRIPE_SHIPPING_EUROPE_STANDARD`, `STRIPE_SHIPPING_EUROPE_EXTENDED`, `STRIPE_SHIPPING_FREE` | see [STRIPE.md](STRIPE.md) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | prod only — staging always uses its own Mailpit |
 
 And these **variables** (not secret):
 
 | Variable | Prod | Stage |
 | --- | --- | --- |
-| `SITE_URL` | `https://plsfix-me.com` | `https://stage.plsfix-me.com` (or whatever stage uses) |
+| `SITE_URL` | `https://plsfix-me.com` | `https://stage.plsfix-me.com` |
 | `ORDER_NOTIFY_EMAIL` | where new-order emails go | anything (lands in Mailpit) |
 | `SMTP_FROM` | `Pls Fix (Me) <plsfix-me@smartshark.tech>` | same |
 | `DEV_MODE` | `false` | `false` (or `true` to never call Stripe) |
@@ -43,6 +43,9 @@ And these **variables** (not secret):
 ## 2. One-time server setup
 
 ```bash
+# are the ports free? No output = yes
+sudo ss -ltnp | grep -E ':(6050|6051|6060)\b'
+
 # as a user with sudo on the SmartShark server
 sudo mkdir -p /www/deploy/plsfix-app /www/deploy/plsfix-app-stage
 sudo chown deploy:deploy /www/deploy/plsfix-app /www/deploy/plsfix-app-stage
@@ -70,7 +73,7 @@ server {
     client_max_body_size 1m;
 
     location / {
-        proxy_pass http://127.0.0.1:6040;           # staging: 6050
+        proxy_pass http://127.0.0.1:6060;           # staging: 6050
         proxy_http_version 1.1;
         proxy_set_header Host              $host;
         proxy_set_header X-Real-IP         $remote_addr;   # needed for rate limiting
@@ -87,7 +90,7 @@ Then `sudo nginx -t && sudo systemctl reload nginx`.
 1. Add the GitHub secrets/variables (step 1) and create the folders (step 2).
 2. Push to `staging` (or run the workflow by hand) → check `curl http://127.0.0.1:6050/api/status` on the server
    says `"db_connected": true`.
-3. Change the staging nginx block → open the stage site, do a test purchase with card `4242 4242 4242 4242`,
+3. Change the staging nginx block → open the stage site, do a test purchase with card `4242 4242 4242 4242` (the full test list is at the end of [STRIPE.md](STRIPE.md)),
    check the order appears in `orders` and the email in Mailpit (`ssh -L 6051:127.0.0.1:6051 …` → http://localhost:6051).
 4. Merge `staging` → `main`, wait for the deploy, switch the prod nginx block.
 5. Old files: once happy, the old `git pull` checkout and PHP-FPM site config for Pls Fix can be removed.

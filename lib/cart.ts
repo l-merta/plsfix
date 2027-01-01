@@ -10,7 +10,7 @@
  * quantities, or prototype-pollution tricks. `sanitizeCart` turns all of that
  * into a clean, valid cart (or an empty one).
  */
-import { SHOP, SLUGS, type Slug } from "./config";
+import { SHOP, SLUGS, isCurrency, zoneForCountry, type Currency, type Slug } from "./config";
 
 export const CART_KEY = "plsfix-cart-v1";
 
@@ -22,7 +22,7 @@ function isSlug(value: unknown): value is Slug {
 }
 
 /** Clamp a quantity into 1..max, or return 0 if it isn't a usable number. */
-export function clampQty(value: unknown, max: number = SHOP.maxPerColourway): number {
+export function clampQty(value: unknown, max: number = SHOP.maxPerProduct): number {
   const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   if (typeof n !== "number" || !Number.isFinite(n)) return 0;
   const whole = Math.floor(n);
@@ -42,7 +42,7 @@ export function sanitizeCart(input: unknown): Cart {
   }
   if (!Array.isArray(data)) return [];
 
-  // Merge duplicates (same colour twice) and keep the first-seen order.
+  // Merge duplicates (same product twice) and keep the first-seen order.
   const totals = new Map<Slug, number>();
   for (const raw of data.slice(0, 50)) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
@@ -51,16 +51,16 @@ export function sanitizeCart(input: unknown): Cart {
     if (!isSlug(slug) || qty === 0) continue;
     totals.set(slug, (totals.get(slug) ?? 0) + qty);
   }
-  return [...totals].map(([slug, qty]) => ({ slug, qty: Math.min(qty, SHOP.maxPerColourway) }));
+  return [...totals].map(([slug, qty]) => ({ slug, qty: Math.min(qty, SHOP.maxPerProduct) }));
 }
 
-/** Add qty of a colour, respecting the per-colour cap. */
+/** Add qty of a product, respecting the per-product cap. */
 export function addToCart(cart: Cart, slug: Slug, qty: number): Cart {
   const current = cart.find((i) => i.slug === slug)?.qty ?? 0;
   return setQty(cart, slug, current + qty);
 }
 
-/** Set an exact qty for a colour. 0 (or less) removes it. */
+/** Set an exact qty for a product. 0 (or less) removes it. */
 export function setQty(cart: Cart, slug: Slug, qty: number): Cart {
   const clean = clampQty(qty);
   const exists = cart.some((i) => i.slug === slug);
@@ -71,4 +71,35 @@ export function setQty(cart: Cart, slug: Slug, qty: number): Cart {
 
 export function cartCount(cart: Cart): number {
   return cart.reduce((sum, i) => sum + i.qty, 0);
+}
+
+/* ── Where to ship and in which currency ── */
+
+export const PREFS_KEY = "plsfix-prefs-v1";
+
+/** country "" = not chosen yet. */
+export type Prefs = { currency: Currency; country: string };
+
+/** First visit: Czech browsers start with Kč + Czechia, everyone else with €. */
+export function defaultPrefs(language = ""): Prefs {
+  return /^cs\b/i.test(language) ? { currency: "czk", country: "CZ" } : { currency: "eur", country: "" };
+}
+
+/** Same idea as sanitizeCart: whatever is stored, return something valid. */
+export function sanitizePrefs(input: unknown, language = ""): Prefs {
+  const fallback = defaultPrefs(language);
+  let data = input;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return fallback;
+    }
+  }
+  if (!data || typeof data !== "object") return fallback;
+  const { currency, country } = data as Record<string, unknown>;
+  return {
+    currency: isCurrency(currency) ? currency : fallback.currency,
+    country: country === "" || zoneForCountry(country) ? (country as string) : fallback.country,
+  };
 }

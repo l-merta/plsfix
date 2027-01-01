@@ -1,9 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
-import { PRODUCTS, formatEur } from "@/lib/config";
+import { PRODUCTS } from "@/lib/config";
 import { CONTENT } from "@/lib/product-content";
 import { WindowControls } from "@/components/WindowControls";
-import DropBanner from "@/components/home/DropBanner";
+import CurrencyToggle from "@/components/cart/CurrencyToggle";
+import Price from "@/components/cart/Price";
 import VisitorCounter from "@/components/home/VisitorCounter";
 import AlertBox from "@/components/home/AlertBox";
 import StapleModal from "@/components/home/StapleModal";
@@ -36,9 +37,6 @@ export default function HomePage() {
           {"   "}
         </div>
       </div>
-
-      {/* DROP DEADLINE BANNER — the date comes from SHOP.dropDeadline in lib/config.ts */}
-      <DropBanner />
 
       {/* HERO WINDOW */}
       <div className="window hero-window" style={{ marginBottom: 0 }}>
@@ -73,6 +71,7 @@ export default function HomePage() {
               <WindowControls />
             </div>
             <div className="window-content">
+              <div className="mb-2 flex items-center justify-end gap-2 text-[11px]">Prices in <CurrencyToggle /></div>
               <div className="product-grid">
                 {PRODUCTS.map((p) => {
                   const c = CONTENT[p.slug];
@@ -87,47 +86,20 @@ export default function HomePage() {
                       </Link>
                       <div className="product-info">
                         <div className="product-name">{p.name.toUpperCase()}</div>
-                        <div className="product-desc">{c.cardDesc}</div>
-                        <div className="product-price">{formatEur(p.priceCents)}</div>
+                        <div className="product-desc">{c.draft && <strong>[DRAFT] </strong>}{c.cardDesc}</div>
+                        <div className="product-price"><Price money={p.price} /></div>
                         {p.soldOut ? (
                           <div className="product-status sold-out">● SOLD OUT</div>
                         ) : (
                           <div className="product-status in-stock">● IN STOCK</div>
                         )}
                         <Link className="btn btn-primary" href={href}>
-                          RESERVE — €{p.priceCents / 100} →
+                          RESERVE — <Price money={p.price} /> →
                         </Link>
                       </div>
                     </div>
                   );
                 })}
-
-                {/* PRODUCT 4: LOCKED */}
-                <div className="product-card" style={{ position: "relative", cursor: "not-allowed" }}>
-                  <div className="product-img special" style={{ filter: "brightness(0.3)", position: "relative" }}>
-                    <div className="hat-display">
-                      <svg className="hat-svg" viewBox="0 0 160 100" xmlns="http://www.w3.org/2000/svg">
-                        <ellipse cx="80" cy="78" rx="75" ry="14" fill="#0a0a0a" />
-                        <path d="M20 78 Q20 30 80 28 Q140 30 140 78 Z" fill="#111" />
-                        <text x="80" y="58" textAnchor="middle" fill="#333" fontFamily="Courier Prime, monospace" fontSize="8">? ? ?</text>
-                      </svg>
-                    </div>
-                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                      <svg width="32" height="38" viewBox="0 0 32 38" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect x="4" y="16" width="24" height="20" fill="#FFD700" stroke="#000" strokeWidth="2" />
-                        <path d="M9 16V11a7 7 0 0 1 14 0v5" stroke="#FFD700" strokeWidth="3" fill="none" strokeLinecap="square" />
-                        <rect x="13" y="23" width="6" height="6" fill="#000" />
-                      </svg>
-                      <span style={{ fontFamily: "var(--font-vt323),monospace", fontSize: 13, color: "#FFD700", letterSpacing: 2 }}>LOCKED</span>
-                    </div>
-                  </div>
-                  <div className="product-info" style={{ opacity: 0.45 }}>
-                    <div className="product-name" style={{ color: "#888" }}>??? — RARE DROP</div>
-                    <div className="product-price" style={{ color: "#555" }}>— —</div>
-                    <div className="product-status rare-drop">★ COMING SOON. ALIGNMENT PENDING</div>
-                    <button className="btn" style={{ opacity: 0.4, cursor: "not-allowed" }} disabled>LOCKED</button>
-                  </div>
-                </div>
               </div>
             </div>
           </div>
@@ -215,7 +187,7 @@ export default function HomePage() {
         <a href="mailto:plsfix-me@smartshark.tech">contact</a>
         <br />
         <span style={{ fontSize: 11, color: "#aaa", letterSpacing: 1 }}>
-          payments secured by stripe &nbsp;•&nbsp; pre-order drop — ships after orders close
+          payments secured by stripe
         </span>
       </div>
 

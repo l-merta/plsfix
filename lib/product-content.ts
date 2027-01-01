@@ -1,5 +1,5 @@
 /**
- * Texts and photos for each colourway, copied from the old HTML pages.
+ * Texts and photos for each product. The three hats are copied from the old HTML pages.
  * Prices / sold-out / Stripe ids are NOT here — they live in lib/config.ts.
  */
 import type { Slug } from "./config";
@@ -13,7 +13,7 @@ export type ProductContent = {
   crumb: string;
   /** Title of the big window. */
   windowTitle: string;
-  /** "01 / 03 · Drop 01 · "Bruce"" */
+  /** "01 / 04 · Drop 01 · "Bruce"" */
   num: string;
   /** Big italic name. */
   heading: string;
@@ -23,11 +23,15 @@ export type ProductContent = {
   /** Paragraphs in about_<colour>.txt; the last one is the red italic one. */
   about: string[];
   aboutRed: [string, string];
-  /** Main photo + 4 gallery photos (paths under /public). */
+  /** The facts under the price. Left out = the standard hat facts from HatStage.tsx. */
+  details?: string[];
+  /** true = placeholder text/photos: the site shows a DRAFT label and `npm run stripe:check` complains. */
+  draft?: boolean;
+  /** Main photo + gallery photos (paths under /public). */
   mainImage: string;
   gallery: string[];
   alt: string;
-  /** Swatch colour for "other colorways". */
+  /** Swatch colour for "other products". */
   swatch: string;
   /** Line shown on the /thx receipt. */
   thx: string;
@@ -39,7 +43,7 @@ export const CONTENT: Record<Slug, ProductContent> = {
     fileName: "plsfix-me.com / green — pls_fix_green.html",
     crumb: "Forest Green",
     windowTitle: 'pls fix (me) — forest green "bruce"',
-    num: '01 / 03 \u00a0·\u00a0 Drop 01 \u00a0·\u00a0 "Bruce"',
+    num: '01 / 04 \u00a0·\u00a0 Drop 01 \u00a0·\u00a0 "Bruce"',
     heading: "Forest Green",
     sub: '"Bruce" — for those who left. or are about to.',
     cardDesc: "Forest green. Corporate-acceptable. For when you technically still work there.",
@@ -59,7 +63,7 @@ export const CONTENT: Record<Slug, ProductContent> = {
     fileName: "plsfix-me.com / navy — pls_fix_navy.html",
     crumb: "Navy",
     windowTitle: 'pls fix (me) — navy "james"',
-    num: '02 / 03 \u00a0·\u00a0 Drop 01 \u00a0·\u00a0 "James"',
+    num: '02 / 04 \u00a0·\u00a0 Drop 01 \u00a0·\u00a0 "James"',
     heading: "Navy",
     sub: '"James" — corporate-acceptable. passes the dress code.',
     cardDesc: "Navy. Passes the dress code. No one needs to know what it means. You do.",
@@ -79,7 +83,7 @@ export const CONTENT: Record<Slug, ProductContent> = {
     fileName: "plsfix-me.com / black — pls_fix_black.html",
     crumb: "Black",
     windowTitle: "pls fix (me) — black",
-    num: "03 / 03 \u00a0·\u00a0 Drop 01",
+    num: "03 / 04 \u00a0·\u00a0 Drop 01",
     heading: "Black",
     sub: "for airports, client sites, and sunday powerpoint.",
     cardDesc: "Classic. For airports, client sites, and the quiet despair of Sunday PowerPoint.",
@@ -94,7 +98,28 @@ export const CONTENT: Record<Slug, ProductContent> = {
     swatch: "#111",
     thx: "Final_v7 is for people who know the deck was final three versions ago. Thanks for keeping the illusion alive. thx, pls don’t reopen the file.",
   },
+  // DRAFT — nobody has told us what this product is yet. Replace every text and
+  // the photo below, then delete `draft: true`.
+  "out-of-scope": {
+    draft: true,
+    pageTitle: "PLS FIX (ME) — Out of scope",
+    fileName: "plsfix-me.com / out of scope — pls_fix_out_of_scope.html",
+    crumb: "Out of scope",
+    windowTitle: "pls fix (me) — out of scope",
+    num: "04 / 04",
+    heading: "Out of scope",
+    sub: "[DRAFT] not in the original brief.",
+    cardDesc: "Not in the original brief. Description pending alignment.",
+    about: [
+      "[DRAFT] This was not in the original brief. Somebody asked for it anyway.",
+      "[DRAFT] The real product description goes here.",
+    ],
+    aboutRed: ["happy to discuss.", "as a separate workstream."],
+    details: ["[DRAFT] Material: to be added", "[DRAFT] Size: to be added", "[DRAFT] Delivery: to be added"],
+    mainImage: "/images/out-of-scope-draft.svg",
+    gallery: [],
+    alt: "PLS FIX (ME) — OUT OF SCOPE (placeholder image)",
+    swatch: "#FFD700",
+    thx: "This was out of scope. You approved it anyway. thx for your flexibility.",
+  },
 };
-
-/** The 4th card on the home page / the dashed chip on product pages. */
-export const LOCKED_DROP_LABEL = "July 26";
