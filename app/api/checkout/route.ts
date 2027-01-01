@@ -1,73 +1,58 @@
 /**
  * POST /api/checkout
  *
- * Body: { items: [{ slug, qty }], consent: { terms: true, newsletter?: boolean } }
+ * Body: { items: [{ slug, qty }], country: "CZ", currency: "czk",
+ *         consent: { terms: true, newsletter?: boolean } }
  * Reply: { url } — the Stripe Checkout page to send the visitor to.
  *
- * Prices NEVER come from the browser. We look up each colour's Stripe Price id
- * on the server and let Stripe compute the total. Stripe also collects the
- * email + shipping address (DE/AT/NL only).
+ * Prices NEVER come from the browser. The steps:
+ *   1. check the cart                       (lib/checkout.ts)
+ *   2. check Stripe charges what we showed  (lib/server/stripe-amounts.ts)
+ *   3. hold the stock                       (lib/server/reservations.ts)
+ *   4. open a Stripe Checkout Session
  */
-import { NextResponse } from "next/server";
-import { SHOP } from "@/lib/config";
-import { validateCheckout } from "@/lib/checkout";
-import { isDevMode, missingStripeConfig, siteUrl, stripePriceId } from "@/lib/env";
+import { createHash } from "node:crypto";
+import { NextResponse, type NextRequest } from "next/server";
+import type Stripe from "stripe";
+import { FREE_SHIPPING_ENV, SHOP } from "@/lib/config";
+import { CHECKOUT_SOURCE, validateCheckout, type ValidCheckout } from "@/lib/checkout";
+import { db } from "@/lib/db";
+import { isDevMode, missingStripeConfig, siteUrl, stripeId } from "@/lib/env";
+import { sendAdminMail } from "@/lib/mail";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { OutOfStockError, reconcileStale, release, reserve, reuseOrClose } from "@/lib/server/reservations";
+import { verifyAmounts } from "@/lib/server/stripe-amounts";
 import { stripe } from "@/lib/stripe";
-import { soldPerSlug } from "@/lib/server/sold";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
+/** Remembers the visitor's open checkout, so paying twice reuses it. */
+const COOKIE = "plsfix-checkout";
+
+const fail = (status: number, error: string) => NextResponse.json({ error }, { status });
+
+export async function POST(req: NextRequest) {
   // 10 checkout attempts per minute per IP is plenty for a real person.
   if (!rateLimit("checkout:" + clientIp(req.headers), 10, 60_000)) {
-    return NextResponse.json({ error: "Too many requests. Please wait a minute." }, { status: 429 });
+    return fail(429, "Too many requests. Please wait a minute.");
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+    return fail(400, "Invalid JSON.");
   }
 
-  let sold = {};
-  try {
-    sold = await soldPerSlug();
-  } catch (err) {
-    console.error("[checkout] could not read stock", err);
-    return NextResponse.json({ error: "Shop is temporarily unavailable." }, { status: 503 });
-  }
+  const check = validateCheckout(body);
+  if (!check.ok) return fail(check.status, check.error);
 
-  const check = validateCheckout(body, { sold });
-  if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
-
-  const consentAt = new Date().toISOString();
-  const lineItems = check.lines.map((l) => ({
-    price: stripePriceId(l.product.stripePriceEnv),
-    quantity: l.qty,
-  }));
-  const metadata = {
-    // Stored on the Stripe session; the webhook copies it into the orders table.
-    items: JSON.stringify(check.lines.map((l) => ({ slug: l.product.slug, qty: l.qty }))),
-    newsletter: String(check.newsletter),
-    terms_consent_at: consentAt,
-  };
-
-  // DEV MODE: don't call Stripe, just show what we WOULD send.
+  // DEV MODE: don't call Stripe or hold stock, just show what we WOULD send.
   if (isDevMode()) {
+    const rateEnv = check.freeShipping ? FREE_SHIPPING_ENV : check.zone.stripeRateEnv;
     return NextResponse.json({
       devMode: true,
-      wouldCreate: {
-        mode: "payment",
-        line_items: lineItems.map((li, i) => ({
-          ...li,
-          price: li.price || `(${check.lines[i].product.stripePriceEnv} not set)`,
-        })),
-        shipping_options: [{ shipping_rate: process.env.STRIPE_SHIPPING_RATE || "(STRIPE_SHIPPING_RATE not set)" }],
-        shipping_address_collection: { allowed_countries: SHOP.shippingCountries },
-        metadata,
-      },
+      wouldCreate: sessionParams(check, stripeId(rateEnv) || `(${rateEnv} not set)`, "(attempt id)"),
     });
   }
 
@@ -77,23 +62,107 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Checkout is not configured yet.", missing }, { status: 503 });
   }
 
+  const fingerprint = fingerprintOf(check);
+  const previous = req.cookies.get(COOKIE)?.value;
+  if (previous) {
+    try {
+      const url = await reuseOrClose(previous, fingerprint);
+      if (url) return NextResponse.json({ url });
+    } catch (err) {
+      console.error("[checkout] could not reuse the previous checkout", err);
+    }
+  }
+
+  let amounts;
   try {
-    const session = await stripe().checkout.sessions.create({
-      mode: "payment",
-      line_items: lineItems,
-      shipping_options: [{ shipping_rate: process.env.STRIPE_SHIPPING_RATE! }],
-      shipping_address_collection: { allowed_countries: [...SHOP.shippingCountries] },
-      phone_number_collection: { enabled: false },
-      metadata,
-      payment_intent_data: { metadata },
-      // Stops a session from living longer than needed (min allowed is 30 min).
-      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
-      success_url: `${siteUrl()}/thx?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${siteUrl()}/cart`,
-    });
-    return NextResponse.json({ url: session.url });
+    amounts = await verifyAmounts(check);
+  } catch (err) {
+    console.error("[checkout] Stripe doesn't match the site", err);
+    if (rateLimit("alert:amounts", 1, 60 * 60_000))
+      await sendAdminMail(
+        "⚠️ Pls Fix checkout is refusing orders",
+        `Stripe's prices or shipping rates could not be confirmed.\nRun "npm run stripe:check" to see why.\n\n${String(err)}`,
+      );
+    return fail(503, "Checkout is temporarily unavailable. Please try again later.");
+  }
+
+  let attempt;
+  try {
+    await reconcileStale();
+    attempt = await reserve(check, { fingerprint, shipping: amounts.shipping });
+  } catch (err) {
+    if (err instanceof OutOfStockError) return fail(409, err.message);
+    console.error("[checkout] could not reserve stock", err);
+    return fail(503, "Shop is temporarily unavailable.");
+  }
+
+  let session;
+  try {
+    session = await stripe().checkout.sessions.create(
+      {
+        ...sessionParams(check, amounts.rateId, attempt.uuid),
+        expires_at: Math.floor(attempt.expiresAt.getTime() / 1000),
+      },
+      // If the connection drops and we retry, Stripe won't create a second session.
+      { idempotencyKey: `checkout-${attempt.uuid}` },
+    );
+    await db.checkoutAttempt.update({ where: { id: attempt.id }, data: { stripeSessionId: session.id } });
   } catch (err) {
     console.error("[checkout] Stripe error", err);
-    return NextResponse.json({ error: "Could not start checkout. Please try again." }, { status: 502 });
+    // The customer never got the link, so close it and give the stock back.
+    if (session) await stripe().checkout.sessions.expire(session.id).catch(() => {});
+    await release({ uuid: attempt.uuid }).catch((e) => console.error("[checkout] could not release stock", e));
+    return fail(502, "Could not start checkout. Please try again.");
   }
+
+  const res = NextResponse.json({ url: session.url });
+  res.cookies.set(COOKIE, attempt.uuid, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: siteUrl().startsWith("https:"),
+    path: "/api/checkout",
+    maxAge: SHOP.checkoutMinutes * 60,
+  });
+  return res;
+}
+
+function sessionParams(check: ValidCheckout, shippingRate: string, attempt: string): Stripe.Checkout.SessionCreateParams {
+  const metadata = {
+    source: CHECKOUT_SOURCE,
+    attempt,
+    shipping_country: check.country,
+    // The webhook copies these two into the orders table.
+    newsletter: String(check.newsletter),
+    terms_consent_at: new Date().toISOString(),
+  };
+  return {
+    mode: "payment",
+    currency: check.currency,
+    // Otherwise Stripe may offer the customer a third currency at its own rate.
+    adaptive_pricing: { enabled: false },
+    automatic_tax: { enabled: false },
+    line_items: check.lines.map((l) => ({
+      price: stripeId(l.product.stripePriceEnv) || `(${l.product.stripePriceEnv} not set)`,
+      quantity: l.qty,
+    })),
+    shipping_options: [{ shipping_rate: shippingRate }],
+    // Only the country picked in the cart, because shipping was priced for it.
+    shipping_address_collection: {
+      allowed_countries: [check.country as Stripe.Checkout.SessionCreateParams.ShippingAddressCollection.AllowedCountry],
+    },
+    customer_creation: "always",
+    phone_number_collection: { enabled: true },
+    billing_address_collection: "required",
+    metadata,
+    payment_intent_data: { metadata },
+    success_url: `${siteUrl()}/thx?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${siteUrl()}/cart`,
+  };
+}
+
+function fingerprintOf(check: ValidCheckout): string {
+  const items = check.lines.map((l) => `${l.product.slug}:${l.qty}`).sort();
+  return createHash("sha256")
+    .update(JSON.stringify([items, check.country, check.currency, check.newsletter]))
+    .digest("hex");
 }

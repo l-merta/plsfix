@@ -5,7 +5,7 @@ services:
     image: lmerta/plsfix:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:6040:3000" # nginx → http://127.0.0.1:6040
+      - "127.0.0.1:6060:3000" # nginx → http://127.0.0.1:6060
     env_file:
       - ./.env
     environment:

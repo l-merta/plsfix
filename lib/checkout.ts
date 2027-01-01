@@ -1,33 +1,55 @@
 /**
- * CHECKOUT VALIDATION — pure function, runs on the server only.
+ * CHECKOUT RULES — pure functions, no database and no Stripe.
  *
- * The browser sends just `{ items: [{ slug, qty }], consent }`.
+ * The browser sends just `{ items: [{ slug, qty }], country, currency, consent }`.
  * We decide everything else (prices, names, shipping) from lib/config.ts.
  * Any extra fields such as `price` are simply ignored.
+ *
+ * Stock is checked separately, in lib/server/reservations.ts, because that
+ * needs the database.
  */
-import { PRODUCTS, SHOP, getProduct, isDropClosed, type Product } from "./config";
+import { PRODUCTS, SHOP, getProduct, isCurrency, zoneForCountry, type Currency, type Product, type Zone } from "./config";
+
+/** Written into every Stripe session we create, so the webhook can tell ours apart. */
+export const CHECKOUT_SOURCE = "plsfix-webshop";
 
 export type ValidLine = { product: Product; qty: number };
 
-export type CheckoutCheck =
-  | { ok: true; lines: ValidLine[]; newsletter: boolean }
-  | { ok: false; status: number; error: string };
+export type ValidCheckout = {
+  ok: true;
+  lines: ValidLine[];
+  country: string;
+  currency: Currency;
+  zone: Zone;
+  /** Price of the goods, without shipping. */
+  subtotal: number;
+  freeShipping: boolean;
+  newsletter: boolean;
+};
 
-export type StockInfo = Partial<Record<string, number>>; // slug -> already sold
+export type CheckoutCheck = ValidCheckout | { ok: false; status: number; error: string };
 
-export function validateCheckout(
-  body: unknown,
-  opts: { now?: Date; sold?: StockInfo } = {},
-): CheckoutCheck {
+export function subtotalOf(lines: ValidLine[], currency: Currency): number {
+  return lines.reduce((sum, l) => sum + l.product.price[currency] * l.qty, 0);
+}
+
+export function hasFreeShipping(subtotal: number, zone: Zone, currency: Currency): boolean {
+  return subtotal >= zone.freeFrom[currency];
+}
+
+export function validateCheckout(body: unknown): CheckoutCheck {
   const fail = (status: number, error: string): CheckoutCheck => ({ ok: false, status, error });
 
-  if (isDropClosed(opts.now)) return fail(410, "Orders for this drop are closed.");
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail(400, "Invalid request.");
 
-  const { items, consent } = body as Record<string, unknown>;
+  const { items, consent, country, currency } = body as Record<string, unknown>;
   const terms = consent && typeof consent === "object" ? (consent as Record<string, unknown>).terms : undefined;
   if (terms !== true) return fail(400, "You need to accept the Terms & Conditions and Privacy Policy.");
   const newsletter = (consent as Record<string, unknown>).newsletter === true;
+
+  if (!isCurrency(currency)) return fail(400, "Choose CZK or EUR.");
+  const zone = zoneForCountry(country);
+  if (!zone) return fail(400, "Sorry, we don't ship to this country.");
 
   if (!Array.isArray(items) || items.length === 0) return fail(400, "Your cart is empty.");
   if (items.length > PRODUCTS.length) return fail(400, "Too many items.");
@@ -42,17 +64,20 @@ export function validateCheckout(
     if (seen.has(product.slug)) return fail(400, "Duplicate product.");
     seen.add(product.slug);
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1) return fail(400, "Invalid quantity.");
-    if (qty > SHOP.maxPerColourway)
-      return fail(400, `Max ${SHOP.maxPerColourway} hats per colour per order.`);
+    if (qty > SHOP.maxPerProduct) return fail(400, `Max ${SHOP.maxPerProduct} × ${product.name} per order.`);
     if (product.soldOut) return fail(409, `${product.name} is sold out.`);
-    if (product.stockCap !== null) {
-      const sold = opts.sold?.[product.slug] ?? 0;
-      const left = product.stockCap - sold;
-      if (qty > left) {
-        return fail(409, left > 0 ? `Only ${left} × ${product.name} left.` : `${product.name} is sold out.`);
-      }
-    }
     lines.push({ product, qty });
   }
-  return { ok: true, lines, newsletter };
+
+  const subtotal = subtotalOf(lines, currency);
+  return {
+    ok: true,
+    lines,
+    country: country as string,
+    currency,
+    zone,
+    subtotal,
+    freeShipping: hasFreeShipping(subtotal, zone, currency),
+    newsletter,
+  };
 }

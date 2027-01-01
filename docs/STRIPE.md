@@ -1,27 +1,85 @@
 # Stripe setup
 
-Do this twice: once in **test mode** (for staging + local) and once in **live mode** (for production).
+Do this twice: once in the **sandbox** (test mode, for staging + local) and once in **live mode** (for production).
+The two have **different ids and keys**. Never put live values into the `staging` environment: test orders would charge real money.
 
-1. **Products & prices** — Products → Add product → "Pls Fix (Me) — Green", one-time price **€35.00 EUR**.
-   Repeat for Navy and Black. Copy each `price_…` id → `STRIPE_PRICE_GREEN`, `STRIPE_PRICE_NAVY`, `STRIPE_PRICE_BLACK`.
-2. **Shipping rate** — Products → Shipping rates → Create → fixed amount (currently €5.90, placeholder) → copy `shr_…` → `STRIPE_SHIPPING_RATE`.
-   Shipping countries (DE/AT/NL) are set in code (`SHOP.shippingCountries` in `lib/config.ts`).
-3. **Restricted key** — Developers → API keys → Create restricted key with:
-   - Checkout Sessions: **Write**
-   - Prices: **Read**, Shipping rates: **Read** (for `npm run stripe:check`)
-   - everything else: None
-   Copy `rk_…` → `STRIPE_SECRET_KEY`.
-4. **Webhook** — Developers → Webhooks → Add endpoint
-   - URL: `https://<domain>/api/stripe/webhook`
-   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`
-   - Copy the signing secret `whsec_…` → `STRIPE_WEBHOOK_SECRET`.
-5. Check: `set -a; . ./.env; set +a; npm run stripe:check` → should end with "All good ✓".
+## 1. Products and prices
+
+Each price is one-time and has **both CZK and EUR** on the same `price_…`.
+
+| Product | CZK | EUR | Secret name |
+| --- | ---: | ---: | --- |
+| Green / Bruce | 650 | 26 | `STRIPE_PRICE_GREEN` |
+| Navy / James | 650 | 26 | `STRIPE_PRICE_NAVY` |
+| Black / Final_v7 | 650 | 26 | `STRIPE_PRICE_BLACK` |
+| Out of scope | 1499 | 60 | `STRIPE_PRICE_OUT_OF_SCOPE` |
+
+## 2. Shipping rates
+
+Each rate is a fixed amount, also with **both CZK and EUR** on the same `shr_…`.
+
+| Zone | CZK | Free from | Secret name |
+| --- | ---: | --- | --- |
+| Czechia | 89 | 1300 Kč / €52 | `STRIPE_SHIPPING_CZECHIA` |
+| Slovakia | 225 | 1650 Kč / €78 | `STRIPE_SHIPPING_SLOVAKIA` |
+| Europe Standard | 399 | 2600 Kč / €104 | `STRIPE_SHIPPING_EUROPE_STANDARD` |
+| Europe Extended | 599 | 3900 Kč / €156 | `STRIPE_SHIPPING_EUROPE_EXTENDED` |
+| Free shipping | 0 | — | `STRIPE_SHIPPING_FREE` |
+
+Which country is in which zone: `ZONES` in `lib/config.ts`.
+The EUR shipping amounts are not in the client's handover, so the site reads them from Stripe.
+Until the keys are set, the cart shows "shown at checkout" for paid shipping in EUR.
+
+## 3. Restricted key
+
+Developers → API keys → restricted key with:
+
+- Checkout Sessions: **Write** (create, read, expire)
+- Prices: **Read**, Shipping rates: **Read** (checked before every sale)
+- Customers: the client left this on, because checkout creates a Stripe customer for each order
+
+Copy `rk_…` → `STRIPE_SECRET_KEY`.
+
+## 4. Webhook
+
+Developers → Webhooks → Add endpoint. This needs the site to be online.
+
+- URL: `https://<domain>/api/stripe/webhook`
+- Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed`, `checkout.session.expired`
+- Payload: Snapshot
+- Copy the signing secret `whsec_…` → `STRIPE_WEBHOOK_SECRET`
+
+## 5. Check everything
+
+```bash
+set -a; . ./.env; set +a; npm run stripe:check
+```
+
+It only reads from Stripe. It should end with "All good ✓". The live ids in the client's handover were typed from
+screenshots, so a typo shows up here (the "Green" product/price first: O vs 0).
 
 If something is missing, `/api/checkout` answers **503** and lists the missing settings, and `/api/status`
 shows `"stripe_configured": false`.
 
-**Prices:** the amount on the site comes from `lib/config.ts` (display only). What the customer pays is the Stripe Price.
-Keep them equal — `stripe:check` compares them.
+## Good to know
 
-**Old Payment Links:** the old site used three Stripe Payment Links (`buy.stripe.com/…`, see `legacy/scripts/`).
-The new site doesn't use them. Deactivate them in Stripe once the new checkout is live, so nobody can still buy through them.
+- **Changing a price:** the site shows the price from `lib/config.ts`, Stripe charges its own. If they differ, checkout
+  **refuses to sell** and emails `ORDER_NOTIFY_EMAIL`, so nobody pays a price they didn't see. Change both.
+- **Payment methods** are switched on and off in the Stripe Dashboard, not in the code.
+- **Tax:** `automatic_tax` is off, as agreed (not a VAT payer). **Invoices are not built yet.**
+- **Old Payment Links** still work and are ignored by this site's webhook. Their sales do **not** lower the stock here.
+  Deactivate them once the new checkout is proven.
+
+## Still to be tested against real Stripe (sandbox)
+
+Everything below is tested only with a fake Stripe so far:
+
+- [ ] `npm run stripe:check` with sandbox ids
+- [ ] the client's table of 12 orders (handover, section 11) on the real Stripe page
+- [ ] paid EUR shipping in all four zones
+- [ ] a successful, a declined and a delayed payment, and letting a checkout expire (31 minutes)
+- [ ] real webhook deliveries for all four events, including "Resend" in the Dashboard
+- [ ] Back button from Stripe, then paying again
+- [ ] the restricted key has enough permissions
+- [ ] a refund

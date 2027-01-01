@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536" viewBox="0 0 1024 1536">
+  <rect width="1024" height="1536" fill="#2b2b2b"/>
+  <rect x="62" y="62" width="900" height="1412" fill="none" stroke="#FFD700" stroke-width="8" stroke-dasharray="36 24"/>
+  <g font-family="Courier New, Courier, monospace" text-anchor="middle">
+    <text x="512" y="700" font-size="150" font-weight="bold" fill="#FFD700">DRAFT</text>
+    <text x="512" y="800" font-size="52" fill="#d4d0c8">photo to be added</text>
+    <text x="512" y="870" font-size="36" fill="#808080">out_of_scope_FINAL.jpg</text>
+  </g>
+</svg>

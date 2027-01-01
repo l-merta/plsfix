@@ -1,5 +1,6 @@
 /**
- * Turns a PAID Stripe Checkout Session into rows in `orders` + `order_items`.
+ * Turns a PAID Stripe Checkout Session into rows in `orders` + `order_items`,
+ * and marks the matching checkout attempt as paid in the same step.
  *
  * Idempotent: Stripe can send the same event more than once. The session id is
  * UNIQUE in the database, so a repeat is detected and skipped.
@@ -7,13 +8,16 @@
 import type Stripe from "stripe";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { PRODUCTS, formatEur } from "@/lib/config";
-import { stripePriceId } from "@/lib/env";
+import { PRODUCTS, formatMoney, getProduct } from "@/lib/config";
+import { stripeId } from "@/lib/env";
 import { sendAdminMail } from "@/lib/mail";
 import { stripe } from "@/lib/stripe";
 
+/** Orders you mark with one of these statuses by hand put their pieces back in stock. */
+export const RETURNED = ["refunded", "cancelled"];
+
 function slugForPrice(priceId: string | undefined) {
-  return PRODUCTS.find((p) => priceId && stripePriceId(p.stripePriceEnv) === priceId);
+  return PRODUCTS.find((p) => priceId && stripeId(p.stripePriceEnv) === priceId);
 }
 
 export async function recordPaidSession(sessionId: string): Promise<"created" | "duplicate" | "unpaid"> {
@@ -34,9 +38,21 @@ export async function recordPaidSession(sessionId: string): Promise<"created" | 
       slug: product?.slug ?? "unknown",
       name: product?.name ?? li.description ?? "Unknown item",
       qty: li.quantity ?? 0,
-      unitAmount: li.price && typeof li.price !== "string" ? (li.price.unit_amount ?? 0) : 0,
+      // Not li.price.unit_amount: that is the price in Stripe's MAIN currency,
+      // not necessarily the one this customer paid in.
+      unitAmount: li.quantity ? Math.round(li.amount_subtotal / li.quantity) : 0,
     };
   });
+
+  const currency = session.currency ?? "eur";
+  const attemptUuid = session.metadata?.attempt;
+  const attempt = attemptUuid ? await db.checkoutAttempt.findUnique({ where: { uuid: attemptUuid } }) : null;
+  const warnings: string[] = [];
+  if (!attempt) warnings.push("No matching checkout found in our database.");
+  else if (attempt.currency !== currency || attempt.amountSubtotal + attempt.amountShipping !== session.amount_total)
+    warnings.push(
+      `Expected ${formatMoney(attempt.amountSubtotal + attempt.amountShipping, attempt.currency)}, but the customer paid a different amount.`,
+    );
 
   const details = session.customer_details;
   const shipping = session.collected_information?.shipping_details ?? null;
@@ -57,12 +73,14 @@ export async function recordPaidSession(sessionId: string): Promise<"created" | 
           amountSubtotal: session.amount_subtotal ?? 0,
           amountShipping: session.total_details?.amount_shipping ?? 0,
           amountTotal: session.amount_total ?? 0,
-          currency: session.currency ?? "eur",
+          currency,
           newsletter,
           termsConsentAt: consentAt ? new Date(consentAt) : null,
           items: { create: items },
         },
       });
+      if (attempt)
+        await tx.checkoutAttempt.update({ where: { id: attempt.id }, data: { status: "paid", stripeSessionId: session.id } });
       if (newsletter && email) {
         await tx.newsletter.upsert({ where: { email }, create: { email }, update: {} });
       }
@@ -73,21 +91,42 @@ export async function recordPaidSession(sessionId: string): Promise<"created" | 
     throw err;
   }
 
+  for (const name of await oversold(items.map((i) => i.slug)))
+    warnings.push(`${name} is now sold over its stock limit. Check that you can really ship it.`);
+
+  const money = (amount: number | null | undefined) => formatMoney(amount ?? 0, currency);
   const a = shipping?.address;
   await sendAdminMail(
-    `🧢 New Pls Fix order — ${formatEur(session.amount_total ?? 0)}`,
+    `🧢 New Pls Fix order — ${money(session.amount_total)}`,
     [
       `New paid order (${session.id})`,
+      ...warnings.map((w) => `⚠️ ${w}`),
       "",
       ...items.map((i) => `${i.qty} × ${i.name}`),
       "",
-      `Total: ${formatEur(session.amount_total ?? 0)} (shipping ${formatEur(session.total_details?.amount_shipping ?? 0)})`,
+      `Total: ${money(session.amount_total)} (shipping ${money(session.total_details?.amount_shipping)})`,
       `Email: ${email}`,
+      `Phone: ${details?.phone ?? ""}`,
       `Ship to: ${shipping?.name ?? ""}, ${[a?.line1, a?.line2, a?.postal_code, a?.city, a?.country].filter(Boolean).join(", ")}`,
       `Newsletter: ${newsletter ? "yes" : "no"}`,
     ].join("\n"),
   );
   return "created";
+}
+
+/**
+ * Names of products that are now sold over their limit . Should never
+ * happen, except when a payment lands after its checkout was already released.
+ */
+async function oversold(slugs: string[]): Promise<string[]> {
+  const limited = slugs.filter((s) => (getProduct(s)?.stockCap ?? null) !== null);
+  if (limited.length === 0) return [];
+  const sold = await db.orderItem.groupBy({
+    by: ["slug"],
+    where: { slug: { in: limited }, order: { status: { notIn: RETURNED } } },
+    _sum: { qty: true },
+  });
+  return sold.filter((r) => (r._sum.qty ?? 0) > getProduct(r.slug)!.stockCap!).map((r) => getProduct(r.slug)!.name);
 }
 
 export type { Stripe };

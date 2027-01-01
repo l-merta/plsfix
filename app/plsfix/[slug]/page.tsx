@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PRODUCTS, formatDropDate, getProduct, isDropClosed } from "@/lib/config";
-import { CONTENT, LOCKED_DROP_LABEL } from "@/lib/product-content";
+import { PRODUCTS, getProduct } from "@/lib/config";
+import { CONTENT } from "@/lib/product-content";
 import HatStage from "@/components/hat/HatStage";
 
 type Props = { params: Promise<{ slug: string }> };
 
-// Build /plsfix/green, /plsfix/navy and /plsfix/black as static pages.
+// Build one static page per product: /plsfix/green, /plsfix/navy, …
 export function generateStaticParams() {
   return PRODUCTS.map((p) => ({ slug: p.slug }));
 }
 export const dynamicParams = false;
-// Re-check sold-out / deadline at most once a minute.
-export const revalidate = 60;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
@@ -47,17 +45,15 @@ export default async function HatPage({ params }: Props) {
           slug={product.slug}
           name={product.name}
           nickname={product.nickname}
-          priceCents={product.priceCents}
+          price={product.price}
           soldOut={product.soldOut}
-          closed={isDropClosed()}
-          dropDate={formatDropDate()}
           content={c}
         />
 
-        {/* OTHER COLORWAYS */}
+        {/* OTHER PRODUCTS */}
         <div className="window" style={{ marginTop: 12 }}>
           <div className="window-titlebar">
-            <div className="wt-left"><span className="excl">!</span> other colorways</div>
+            <div className="wt-left"><span className="excl">!</span> other products</div>
             <div className="win-btns"><div className="wb">✕</div></div>
           </div>
           <div className="colorways-inner">
@@ -67,10 +63,6 @@ export default async function HatPage({ params }: Props) {
                 <div className="chip-label">{o.colour}</div>
               </Link>
             ))}
-            <span className="colorway-chip" style={{ opacity: 0.4, cursor: "not-allowed" }}>
-              <div className="chip-swatch" style={{ background: "#0a0a0a", borderStyle: "dashed" }} />
-              <div className="chip-label" style={{ color: "#888" }}>{LOCKED_DROP_LABEL}</div>
-            </span>
           </div>
         </div>
       </div>

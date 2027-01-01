@@ -82,7 +82,12 @@ jobs:
           STRIPE_PRICE_GREEN: ${{ secrets.STRIPE_PRICE_GREEN }}
           STRIPE_PRICE_NAVY: ${{ secrets.STRIPE_PRICE_NAVY }}
           STRIPE_PRICE_BLACK: ${{ secrets.STRIPE_PRICE_BLACK }}
-          STRIPE_SHIPPING_RATE: ${{ secrets.STRIPE_SHIPPING_RATE }}
+          STRIPE_PRICE_OUT_OF_SCOPE: ${{ secrets.STRIPE_PRICE_OUT_OF_SCOPE }}
+          STRIPE_SHIPPING_CZECHIA: ${{ secrets.STRIPE_SHIPPING_CZECHIA }}
+          STRIPE_SHIPPING_SLOVAKIA: ${{ secrets.STRIPE_SHIPPING_SLOVAKIA }}
+          STRIPE_SHIPPING_EUROPE_STANDARD: ${{ secrets.STRIPE_SHIPPING_EUROPE_STANDARD }}
+          STRIPE_SHIPPING_EUROPE_EXTENDED: ${{ secrets.STRIPE_SHIPPING_EUROPE_EXTENDED }}
+          STRIPE_SHIPPING_FREE: ${{ secrets.STRIPE_SHIPPING_FREE }}
           ORDER_NOTIFY_EMAIL: ${{ vars.ORDER_NOTIFY_EMAIL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
@@ -105,7 +110,12 @@ jobs:
           STRIPE_PRICE_GREEN=$STRIPE_PRICE_GREEN
           STRIPE_PRICE_NAVY=$STRIPE_PRICE_NAVY
           STRIPE_PRICE_BLACK=$STRIPE_PRICE_BLACK
-          STRIPE_SHIPPING_RATE=$STRIPE_SHIPPING_RATE
+          STRIPE_PRICE_OUT_OF_SCOPE=$STRIPE_PRICE_OUT_OF_SCOPE
+          STRIPE_SHIPPING_CZECHIA=$STRIPE_SHIPPING_CZECHIA
+          STRIPE_SHIPPING_SLOVAKIA=$STRIPE_SHIPPING_SLOVAKIA
+          STRIPE_SHIPPING_EUROPE_STANDARD=$STRIPE_SHIPPING_EUROPE_STANDARD
+          STRIPE_SHIPPING_EUROPE_EXTENDED=$STRIPE_SHIPPING_EUROPE_EXTENDED
+          STRIPE_SHIPPING_FREE=$STRIPE_SHIPPING_FREE
           ORDER_NOTIFY_EMAIL=$ORDER_NOTIFY_EMAIL
           SMTP_HOST=$SMTP_HOST
           SMTP_PORT=$SMTP_PORT
@@ -131,7 +141,7 @@ jobs:
             sudo make up-prod
             echo "Waiting for the health check..."
             for i in \$(seq 1 30); do
-              if curl -fsS http://127.0.0.1:6040/api/status > /dev/null; then echo "✅ up"; exit 0; fi
+              if curl -fsS http://127.0.0.1:6060/api/status > /dev/null; then echo "✅ up"; exit 0; fi
               sleep 2
             done
             echo "❌ container did not become healthy"; sudo docker logs --tail 50 plsfix; exit 1

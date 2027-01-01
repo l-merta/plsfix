@@ -3,10 +3,10 @@
  * these cover the same ground with vitest and run anywhere: `npm test`.
  */
 import { describe, expect, it } from "vitest";
-import { addToCart, cartCount, clampQty, sanitizeCart, setQty } from "@/lib/cart";
+import { addToCart, cartCount, clampQty, defaultPrefs, sanitizeCart, sanitizePrefs, setQty } from "@/lib/cart";
 import { SHOP } from "@/lib/config";
 
-const MAX = SHOP.maxPerColourway;
+const MAX = SHOP.maxPerProduct;
 
 describe("sanitizeCart — survives corrupt / hostile localStorage", () => {
   it("returns [] for null, undefined, numbers, objects", () => {
@@ -91,5 +91,19 @@ describe("addToCart / setQty", () => {
     const original = [{ slug: "green" as const, qty: 1 }];
     addToCart(original, "green", 1);
     expect(original).toEqual([{ slug: "green", qty: 1 }]);
+  });
+});
+
+describe("currency + country choice", () => {
+  it("starts Czech browsers in CZK and everyone else in EUR", () => {
+    expect(defaultPrefs("cs-CZ")).toEqual({ currency: "czk", country: "CZ" });
+    expect(defaultPrefs("de-DE")).toEqual({ currency: "eur", country: "" });
+  });
+  it("keeps a valid stored choice", () => {
+    expect(sanitizePrefs('{"currency":"eur","country":"SK"}', "cs")).toEqual({ currency: "eur", country: "SK" });
+  });
+  it("falls back when the stored choice is broken or not allowed", () => {
+    for (const bad of [null, "{oops", "[]", '{"currency":"usd","country":"LT"}'])
+      expect(sanitizePrefs(bad, "en")).toEqual({ currency: "eur", country: "" });
   });
 });

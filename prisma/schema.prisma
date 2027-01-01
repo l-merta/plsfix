@@ -13,40 +13,80 @@ datasource db {
 
 /// One row per PAID Stripe Checkout Session. Written only by the webhook.
 model Order {
-  id               Int         @id @default(autoincrement())
-  uuid             String      @unique @default(uuid()) @db.Char(36)
-  stripeSessionId  String      @unique @map("stripe_session_id") @db.VarChar(255)
-  stripePaymentIntent String?  @map("stripe_payment_intent") @db.VarChar(255)
-  email            String      @db.VarChar(255)
-  name             String?     @db.VarChar(255)
-  phone            String?     @db.VarChar(64)
-  shippingAddress  Json?       @map("shipping_address")
-  amountSubtotal   Int         @map("amount_subtotal") /// cents
-  amountShipping   Int         @map("amount_shipping") /// cents
-  amountTotal      Int         @map("amount_total") /// cents
-  currency         String      @db.VarChar(3)
-  newsletter       Boolean     @default(false)
-  termsConsentAt   DateTime?   @map("terms_consent_at")
-  status           String      @default("paid") @db.VarChar(32)
-  createdAt        DateTime    @default(now()) @map("created_at")
-  updatedAt        DateTime    @updatedAt @map("updated_at")
-  items            OrderItem[]
+  id                  Int         @id @default(autoincrement())
+  uuid                String      @unique @default(uuid()) @db.Char(36)
+  stripeSessionId     String      @unique @map("stripe_session_id") @db.VarChar(255)
+  stripePaymentIntent String?     @map("stripe_payment_intent") @db.VarChar(255)
+  email               String      @db.VarChar(255)
+  name                String?     @db.VarChar(255)
+  phone               String?     @db.VarChar(64)
+  shippingAddress     Json?       @map("shipping_address")
+  amountSubtotal      Int         @map("amount_subtotal") /// cents
+  amountShipping      Int         @map("amount_shipping") /// cents
+  amountTotal         Int         @map("amount_total") /// cents
+  currency            String      @db.VarChar(3)
+  newsletter          Boolean     @default(false)
+  termsConsentAt      DateTime?   @map("terms_consent_at")
+  status              String      @default("paid") @db.VarChar(32)
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+  items               OrderItem[]
 
   @@index([email])
   @@map("orders")
 }
 
 model OrderItem {
-  id             Int    @id @default(autoincrement())
-  orderId        Int    @map("order_id")
-  slug           String @db.VarChar(32)
-  name           String @db.VarChar(255)
-  qty            Int
-  unitAmount     Int    @map("unit_amount") /// cents, as charged by Stripe
-  order          Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id         Int    @id @default(autoincrement())
+  orderId    Int    @map("order_id")
+  slug       String @db.VarChar(32)
+  name       String @db.VarChar(255)
+  qty        Int
+  unitAmount Int    @map("unit_amount") /// cents, as charged by Stripe
+  order      Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([slug])
   @@map("order_items")
+}
+
+/// One row per press of "Pay". Holds stock while the customer is on Stripe's page.
+/// Status: held → paid / released, or held → processing → paid / released.
+/// See lib/server/reservations.ts.
+model CheckoutAttempt {
+  id              Int                   @id @default(autoincrement())
+  uuid            String                @unique @default(uuid()) @db.Char(36)
+  stripeSessionId String?               @unique @map("stripe_session_id") @db.VarChar(255)
+  status          String                @default("held") @db.VarChar(32)
+  fingerprint     String                @db.Char(64) /// hash of the cart, to recognise the same cart
+  country         String                @db.Char(2)
+  currency        String                @db.VarChar(3)
+  amountSubtotal  Int                   @map("amount_subtotal") /// what we expect to be paid, in cents/haléře
+  amountShipping  Int                   @map("amount_shipping")
+  expiresAt       DateTime              @map("expires_at")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+  items           CheckoutAttemptItem[]
+
+  @@index([status, expiresAt])
+  @@map("checkout_attempts")
+}
+
+model CheckoutAttemptItem {
+  id        Int             @id @default(autoincrement())
+  attemptId Int             @map("attempt_id")
+  slug      String          @db.VarChar(32)
+  qty       Int
+  attempt   CheckoutAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([slug])
+  @@map("checkout_attempt_items")
+}
+
+/// One row per product with a stock limit. Only used for locking.
+model StockLock {
+  slug String @id @db.VarChar(32)
+
+  @@map("stock_locks")
 }
 
 model Newsletter {

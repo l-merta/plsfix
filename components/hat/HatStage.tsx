@@ -8,29 +8,29 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { SHOP, formatEur, type Slug } from "@/lib/config";
+import { SHOP, type Money, type Slug } from "@/lib/config";
 import type { ProductContent } from "@/lib/product-content";
 import { useCart } from "@/components/cart/CartProvider";
+import CurrencyToggle from "@/components/cart/CurrencyToggle";
+import Price from "@/components/cart/Price";
 
 type Props = {
   slug: Slug;
   name: string;
   nickname: string;
-  priceCents: number;
+  price: Money;
   soldOut: boolean;
-  closed: boolean;
-  dropDate: string;
   content: ProductContent;
 };
 
-const DETAILS = [
+const HAT_DETAILS = [
   "Recycled organic cotton",
   "White Garamond italic embroidery",
   "One size, adjustable strap",
   "Ships within Europe in 5–7 days",
 ];
 
-export default function HatStage({ slug, name, nickname, priceCents, soldOut, closed, dropDate, content: c }: Props) {
+export default function HatStage({ slug, name, nickname, price, soldOut, content: c }: Props) {
   // Gallery: clicking a thumbnail swaps it with the big photo (like the old image-switch.js).
   const [main, setMain] = useState(c.mainImage);
   const [thumbs, setThumbs] = useState(c.gallery);
@@ -44,10 +44,10 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
 
   const { cart, add } = useCart();
   const inCart = cart.find((i) => i.slug === slug)?.qty ?? 0;
-  const maxMore = SHOP.maxPerColourway - inCart;
+  const maxMore = SHOP.maxPerProduct - inCart;
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState<number | null>(null);
-  const canBuy = !soldOut && !closed && maxMore > 0;
+  const canBuy = !soldOut && maxMore > 0;
   const shownQty = Math.min(qty, Math.max(maxMore, 1));
 
   function addNow() {
@@ -57,15 +57,11 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
     setQty(1);
   }
 
-  let stock = `● Pre-order — reserve before ${dropDate}`;
-  if (soldOut) stock = "● Sold out";
-  else if (closed) stock = "● Orders closed";
-
   return (
     <>
       <div className="window">
         <div className="window-titlebar">
-          <div className="wt-left"><span className="excl">!</span> {c.windowTitle}</div>
+          <div className="wt-left"><span className="excl">!</span> {c.windowTitle}{c.draft && " — DRAFT, not final"}</div>
           <div className="win-btns"><div className="wb">_</div><div className="wb">⬜</div><div className="wb">✕</div></div>
         </div>
         <div className="hat-stage">
@@ -77,8 +73,8 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
             <div className="hat-num">{c.num}</div>
             <div className="hat-name">{c.heading}</div>
             <div className="hat-sub">{c.sub}</div>
-            <div className="hat-price">€{priceCents / 100}</div>
-            <div className="hat-stock">{stock}</div>
+            <div className="hat-price flex items-center gap-3"><Price money={price} /> <CurrencyToggle /></div>
+            <div className="hat-stock">{soldOut ? "● Sold out" : "● Available"}</div>
 
             {canBuy ? (
               <div className="mb-3 flex flex-wrap items-stretch gap-2">
@@ -89,7 +85,7 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
               </div>
             ) : (
               <button className="btn-cart" style={{ opacity: 0.5, cursor: "not-allowed" }} disabled>
-                {soldOut ? "Sold out" : closed ? "Orders closed" : `Max ${SHOP.maxPerColourway} in cart`}
+                {soldOut ? "Sold out" : `Max ${SHOP.maxPerProduct} in cart`}
               </button>
             )}
             {inCart > 0 && (
@@ -99,7 +95,7 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
             )}
 
             <div className="hat-details-row">
-              {DETAILS.map((d) => (
+              {(c.details ?? HAT_DETAILS).map((d) => (
                 <div className="hat-det" key={d}>{d}</div>
               ))}
             </div>
@@ -127,7 +123,7 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
 
         <div className="window">
           <div className="window-titlebar">
-            <div className="wt-left"><span className="excl">!</span> gallery (4 photos)</div>
+            <div className="wt-left"><span className="excl">!</span> gallery ({thumbs.length ? `${thumbs.length} photos` : "photos to be added"})</div>
             <div className="win-btns"><div className="wb">✕</div></div>
           </div>
           <div className="gallery-inner">
@@ -151,10 +147,10 @@ export default function HatStage({ slug, name, nickname, priceCents, soldOut, cl
               <p>
                 Added to cart: <strong>{added} × {name}{nickname ? ` "${nickname}"` : ""}</strong>
                 <br />
-                Price: <strong style={{ color: "#cc0000" }}>{formatEur(priceCents * added)}</strong>
+                Price: <strong style={{ color: "#cc0000" }}><Price money={{ czk: price.czk * added, eur: price.eur * added }} /></strong>
                 <br />
                 <br />
-                <strong>Pre-order for Drop 01.</strong> Payment is taken at checkout and secured via Stripe. Ships after the order window closes (<strong>{dropDate}</strong>).
+                Payment is taken at checkout and secured via Stripe.
               </p>
               <Link className="btn btn-primary" href="/cart" style={{ fontSize: 18, marginTop: 4 }}>
                 GO TO CART →
