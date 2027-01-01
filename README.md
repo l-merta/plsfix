@@ -73,7 +73,7 @@ To test real payments locally, use Stripe **test** keys and the Stripe CLI:
 
 ## Deploying
 
-Push to `staging` → https://stage… (Stripe test mode). Push to `main` → production. GitHub Actions tests, builds the
+Push to `staging` → https://stage.plsfix-me.com (Stripe test mode). Push to `main` → production. GitHub Actions tests, builds the
 Docker image, pushes it to Docker Hub and restarts the container on the SmartShark server.
 Full setup (secrets, nginx, moving off the old `git pull` setup): **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 Stripe setup: **[docs/STRIPE.md](docs/STRIPE.md)**.

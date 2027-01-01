@@ -34,7 +34,7 @@ And these **variables** (not secret):
 
 | Variable | Prod | Stage |
 | --- | --- | --- |
-| `SITE_URL` | `https://plsfix-me.com` | `https://stage.plsfix-me.com` (or whatever stage uses) |
+| `SITE_URL` | `https://plsfix-me.com` | `https://stage.plsfix-me.com` |
 | `ORDER_NOTIFY_EMAIL` | where new-order emails go | anything (lands in Mailpit) |
 | `SMTP_FROM` | `Pls Fix (Me) <plsfix-me@smartshark.tech>` | same |
 | `DEV_MODE` | `false` | `false` (or `true` to never call Stripe) |

@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
-import { FREE_SHIPPING_ENV, SHOP } from "@/lib/config";
+import { FREE_SHIPPING_ENV, INVOICE_FOOTER, SHOP } from "@/lib/config";
 import { CHECKOUT_SOURCE, validateCheckout, type ValidCheckout } from "@/lib/checkout";
 import { db } from "@/lib/db";
 import { isDevMode, missingStripeConfig, siteUrl, stripeId } from "@/lib/env";
@@ -153,6 +153,8 @@ function sessionParams(check: ValidCheckout, shippingRate: string, attempt: stri
     customer_creation: "always",
     phone_number_collection: { enabled: true },
     billing_address_collection: "required",
+    // Stripe makes a paid invoice (PDF) once the money has arrived.
+    invoice_creation: { enabled: true, invoice_data: { footer: INVOICE_FOOTER, metadata } },
     metadata,
     payment_intent_data: { metadata },
     success_url: `${siteUrl()}/thx?session_id={CHECKOUT_SESSION_ID}`,

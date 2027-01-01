@@ -165,6 +165,7 @@ describe.skipIf(!url)("shop with a real DB and a fake Stripe", () => {
       shipping_options: [{ shipping_rate: "shr_slovakia" }],
       shipping_address_collection: { allowed_countries: ["SK"] },
       metadata: { source: "plsfix-webshop", shipping_country: "SK" },
+      invoice_creation: { enabled: true, invoice_data: { footer: expect.stringContaining("23931281") } },
     });
     // No payment_method_types: the methods are managed in the Stripe Dashboard.
     expect(sessions.get(r.id).params).not.toHaveProperty("payment_method_types");

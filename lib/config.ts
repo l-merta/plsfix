@@ -153,6 +153,13 @@ export const SHOP = {
   checkoutMinutes: 31,
 } as const;
 
+/** Printed at the bottom of every invoice. Source: the client's handover. */
+export const INVOICE_FOOTER = [
+  "SmartShark Tech, s.r.o., Na Rejdišti 70/14, 288 02 Nymburk, Czech Republic",
+  "IČO: 23931281. Zapsáno v obchodním rejstříku, Městský soud v Praze, oddíl C, vložka 435168.",
+  "Nejsme plátci DPH. / Not registered for VAT.",
+].join("\n");
+
 export const SLUGS = PRODUCTS.map((p) => p.slug);
 
 export function getProduct(slug: string): Product | undefined {

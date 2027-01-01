@@ -50,7 +50,22 @@ Developers → Webhooks → Add endpoint. This needs the site to be online.
 - Payload: Snapshot
 - Copy the signing secret `whsec_…` → `STRIPE_WEBHOOK_SECRET`
 
-## 5. Check everything
+## 5. Invoices
+
+Stripe creates a paid invoice (PDF) for every order once the money has arrived. The code turns this on and prints the
+company id, the commercial register entry and "Nejsme plátci DPH" at the bottom (`INVOICE_FOOTER` in `lib/config.ts`).
+The owner of the Stripe account still has to:
+
+- turn on Settings → Business → **Customer emails** → Successful payments, otherwise the invoice is made but **not emailed**
+- check the company name and address in Settings → Business → **Business details**
+- have the accountant look at the first invoice, including its numbering
+
+Stripe charges **0.4 % of the order, at most $2**, for each of these invoices
+([pricing](https://support.stripe.com/questions/pricing-for-post-payment-invoices-for-one-time-purchases-via-checkout-and-payment-links)).
+Stripe doesn't email receipts automatically in the sandbox, so look at the invoice in the Dashboard there.
+A refund doesn't create a credit note by itself; ask the accountant how to document refunds.
+
+## 6. Check everything
 
 ```bash
 set -a; . ./.env; set +a; npm run stripe:check
@@ -67,7 +82,7 @@ shows `"stripe_configured": false`.
 - **Changing a price:** the site shows the price from `lib/config.ts`, Stripe charges its own. If they differ, checkout
   **refuses to sell** and emails `ORDER_NOTIFY_EMAIL`, so nobody pays a price they didn't see. Change both.
 - **Payment methods** are switched on and off in the Stripe Dashboard, not in the code.
-- **Tax:** `automatic_tax` is off, as agreed (not a VAT payer). **Invoices are not built yet.**
+- **Tax:** `automatic_tax` is off, as agreed (not a VAT payer).
 - **Old Payment Links** still work and are ignored by this site's webhook. Their sales do **not** lower the stock here.
   Deactivate them once the new checkout is proven.
 
@@ -82,4 +97,5 @@ Everything below is tested only with a fake Stripe so far:
 - [ ] real webhook deliveries for all four events, including "Resend" in the Dashboard
 - [ ] Back button from Stripe, then paying again
 - [ ] the restricted key has enough permissions
+- [ ] the invoice PDF: company details, currency, shipping line, footer
 - [ ] a refund
