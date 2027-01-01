@@ -134,7 +134,8 @@ jobs:
 
       - name: Deploy container on server
         run: |
-          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no deploy@smartshark.tech << EOF
+          # `bash -s` skips ~/.bash_logout, which fails without a terminal and would fail the step.
+          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no deploy@smartshark.tech 'bash -s' << EOF
             set -e
             cd /www/deploy/plsfix-app
             echo "Pulling image and restarting..."
